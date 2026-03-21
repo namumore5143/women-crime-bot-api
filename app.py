@@ -3,6 +3,7 @@ import pandas as pd
 
 app = Flask(__name__)
 
+# Load dataset
 df = pd.read_csv("CrimesOnWomenData.csv")
 
 # Correct column names from your dataset
@@ -17,25 +18,36 @@ def webhook():
     try:
         req = request.get_json()
 
-        params = req["queryResult"]["parameters"]
+        # Get parameters from Dialogflow
+        params = req.get("queryResult", {}).get("parameters", {})
+        year = params.get("number")
+        state = params.get("state")
 
-        year = int(params.get("number"))
-        state = params.get("geo-state")  # Dialogflow state param
+        # Validate year
+        if not year:
+            return jsonify({
+                "fulfillmentText": "Please provide a valid year."
+            })
+
+        year = int(year)
 
         # Filter by year
         data = df[df["Year"] == year]
 
-        # If state is provided → filter more
+        # Filter by state (if provided)
         if state:
-            data = data[data["State"].str.lower() == state.lower()]
+            data = data[data["State"].str.contains(state, case=False, na=False)]
 
+        # If no data found
         if data.empty:
             return jsonify({
                 "fulfillmentText": f"No data found for {state or 'India'} in {year}"
             })
 
+        # Calculate total crimes
         total_cases = int(data[crime_cols].sum().sum())
 
+        # Response
         if state:
             response = f"In {state} in {year}, total crimes against women were {total_cases}."
         else:
