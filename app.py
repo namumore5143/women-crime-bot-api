@@ -3,10 +3,8 @@ import pandas as pd
 
 app = Flask(__name__)
 
-# Load dataset
 df = pd.read_csv("CrimesOnWomenData.csv")
 
-# Crime column mapping (IMPORTANT 🔥)
 crime_map = {
     "rape": "Rape",
     "kidnapping": "K&A",
@@ -19,7 +17,7 @@ crime_map = {
     "trafficking": "WT"
 }
 
-crime_cols = list(crime_map.values())
+crime_cols = list(set(crime_map.values()))
 
 
 @app.route("/")
@@ -31,16 +29,31 @@ def home():
 def webhook():
     try:
         req = request.get_json()
+
         query = req.get("queryResult", {}).get("queryText", "").lower()
         params = req.get("queryResult", {}).get("parameters", {})
 
         year = params.get("number")
         state = params.get("state")
 
+        data = df.copy()
+
+        # ✅ Apply YEAR filter safely
+        if year:
+            try:
+                year = int(year)
+                data = data[data["Year"] == year]
+            except:
+                year = None
+
+        # ✅ Apply STATE filter (flexible match)
+        if state:
+            data = data[data["State"].str.lower().str.contains(state.lower())]
+
         # -------------------------------
-        # 🔹 1. Highest crime state
+        # 🔥 1. Highest crime state
         # -------------------------------
-        if "highest state" in query or "dangerous state" in query:
+        if any(x in query for x in ["highest state", "dangerous state", "most dangerous state"]):
             state_data = df.groupby("State")[crime_cols].sum().sum(axis=1)
             top_state = state_data.idxmax()
             value = int(state_data.max())
@@ -50,9 +63,9 @@ def webhook():
             })
 
         # -------------------------------
-        # 🔹 2. Highest crime year
+        # 🔥 2. Highest crime year
         # -------------------------------
-        if "highest year" in query:
+        if any(x in query for x in ["highest year", "which year has highest crime", "most crime year"]):
             year_data = df.groupby("Year")[crime_cols].sum().sum(axis=1)
             top_year = int(year_data.idxmax())
             value = int(year_data.max())
@@ -62,9 +75,9 @@ def webhook():
             })
 
         # -------------------------------
-        # 🔹 3. Most common crime type
+        # 🔥 3. Most committed crime
         # -------------------------------
-        if "most crime" in query or "most committed crime" in query:
+        if any(x in query for x in ["most crime", "most committed crime", "which crime is highest"]):
             crime_totals = df[crime_cols].sum()
             top_crime = crime_totals.idxmax()
             value = int(crime_totals.max())
@@ -74,7 +87,7 @@ def webhook():
             })
 
         # -------------------------------
-        # 🔹 4. Detect crime type from query
+        # 🔥 4. Detect crime type
         # -------------------------------
         selected_crime = None
         for key in crime_map:
@@ -82,39 +95,33 @@ def webhook():
                 selected_crime = crime_map[key]
                 break
 
-        data = df.copy()
-
-        # Apply filters
-        if year:
-            year = int(year)
-            data = data[data["Year"] == year]
-
-        if state:
-            data = data[data["State"].str.lower() == state.lower()]
-
         # -------------------------------
-        # 🔹 5. Specific crime query
+        # 🔥 5. Specific crime query
         # -------------------------------
         if selected_crime:
+            if data.empty:
+                return jsonify({
+                    "fulfillmentText": "No data found for your query."
+                })
+
             total = int(data[selected_crime].sum())
 
             return jsonify({
-                "fulfillmentText": f"{selected_crime} cases in {state or 'India'} in {year or 'all years'} were {total}."
+                "fulfillmentText":
+                f"{selected_crime} cases in {state or 'India'} in {year or 'all years'} were {total}."
             })
 
         # -------------------------------
-        # 🔹 6. General total crime
+        # 🔥 6. General total
         # -------------------------------
         if not data.empty:
-            total_cases = int(data[crime_cols].values.sum())
+            total_cases = int(data[crime_cols].sum().sum())
 
             return jsonify({
-                "fulfillmentText": f"Total crimes in {state or 'India'} in {year or 'all years'} were {total_cases}."
+                "fulfillmentText":
+                f"Total crimes in {state or 'India'} in {year or 'all years'} were {total_cases}."
             })
 
-        # -------------------------------
-        # 🔹 7. No data case
-        # -------------------------------
         return jsonify({
             "fulfillmentText": "No data found for your query."
         })
